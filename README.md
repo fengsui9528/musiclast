@@ -49,6 +49,8 @@ cd qq-organizer && python -m venv venv && ./venv/bin/pip install -r requirements
 
 然后浏览器打开 `http://127.0.0.1:8890/` 之类的地址，扫码登录即可。
 
+首次启动会自动生成 `data/fingerprint.json`（只有设备指纹：guid / mid / dfid / webgl，**不含任何账号**），扫码拿到 key 靠它。删掉这个文件等于换了一台「新设备」，需要重新扫码。
+
 ## 部署
 
 生产部署（systemd + nginx 反向代理 + 子路径）看 [docs/deploy.md](docs/deploy.md)，`scripts/` 里有现成的 service 单元和 nginx 示例。

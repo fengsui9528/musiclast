@@ -57,6 +57,29 @@ function fingerprint() {
   return { ...fpCache.data };
 }
 
+// 首次启动：没有指纹文件就现场生成一套设备指纹（只有设备标识，不含任何账号）。
+// 扫码/密码登录靠它跟酷狗换 key，所以必须存在；删掉它会换一套设备身份。
+function ensureFingerprint() {
+  if (Object.keys(fingerprint()).length) return;
+  try {
+    const { getGuid, calculateMid, randomString, randomNumber } = require('./core/util/util.js');
+    const guid = String(getGuid()).replace(/-/g, '');
+    const fp = {
+      KUGOU_API_GUID: guid,
+      KUGOU_API_MID: String(calculateMid(guid + randomString(16))),
+      KUGOU_API_DEV: randomString(10),
+      KUGOU_API_MAC: '02:00:00:00:00:00',
+      KUGOU_API_WEBGL: String(randomNumber(19)),
+      dfid: randomString(24),
+    };
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(FP_FILE, JSON.stringify(fp, null, 2), { mode: 0o600 });
+    fpCache = { at: 0, data: fp };
+    console.log('[指纹] 已生成新的设备指纹（不含账号信息）：' + FP_FILE);
+  } catch (e) {
+    console.error('[指纹] 生成失败', e.message);
+  }
+}
 // ---------------- 每台设备的登录态 ----------------
 let sessions = readJson(SESS_FILE, {}) || {};
 if (!sessions || typeof sessions !== 'object') sessions = {};
@@ -164,7 +187,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (p === '/' || p === '/index.html') {
-      const html = fs.readFileSync(path.join(BASE, 'public-musiclast/index.html'));
+      const html = fs.readFileSync(path.join(BASE, 'public/index.html'));
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(html);
     }
@@ -459,6 +482,8 @@ const server = http.createServer(async (req, res) => {
     json(500, { ok: false, error: e.message || String(e) });
   }
 });
+
+ensureFingerprint();
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[musiclast] http://127.0.0.1:${PORT}`);
