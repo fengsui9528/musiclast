@@ -77,4 +77,5 @@ cd qq-organizer && python -m venv venv && ./venv/bin/pip install -r requirements
 - **非商业**：不得用于商业目的——包括但不限于付费服务、广告变现、企业内部商业用途；
 - **相同方式共享**：基于本项目的修改版，必须继续用 CC BY-NC-SA 4.0 发布。
 
-完整法律文本见 [LICENSE](LICENSE)。
+完整法律文本见 [LICENSE](LICENSE)，中文说明见 [docs/license.md](docs/license.md)。
+（GitHub 的 License 徽章可能显示为 “Other” 而不是 CC BY-NC-SA 4.0，这是它对 NC 系列协议识别不全，协议本身没变。）
