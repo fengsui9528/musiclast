@@ -1,0 +1,25 @@
+[Unit]
+Description=musiclast · QQ 音乐歌单体检 (qq-checkup, 对外 8892 / 内嵌上游 8891)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/musiclast/qq-checkup
+Environment=NODE_ENV=production
+Environment=PORT=8892
+Environment=QQ_PORT=8891
+# 会话加密密钥，必须固定，否则每次重启所有 QQ 会话失效
+# 生成：head -c 24 /dev/urandom | xxd -p -c 48
+Environment=QQ_SESSION_SECRET=__CHANGE_ME_48_HEX__
+Environment=QQ_AUTH_SESSION_PATH=/root/musiclast/qq-checkup/data/qq-auth-state.bin
+# 注意：不要加 IPAddressAllow=/IPAddressDeny=，会连出站一起断掉，QQ 设备指纹初始化会失败
+ExecStartPre=-/bin/sh -c 'iptables -C INPUT -p tcp --dport 8891 ! -s 127.0.0.1 -j DROP 2>/dev/null || iptables -I INPUT 1 -p tcp --dport 8891 ! -s 127.0.0.1 -j DROP'
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/mk-qq-checkup.log
+StandardError=append:/var/log/mk-qq-checkup.log
+
+[Install]
+WantedBy=multi-user.target

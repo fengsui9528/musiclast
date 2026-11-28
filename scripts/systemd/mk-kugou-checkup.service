@@ -1,0 +1,18 @@
+[Unit]
+Description=musiclast · 酷狗歌单体检 (kugou-checkup)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/musiclast/kugou-checkup
+Environment=NODE_ENV=production
+Environment=PORT=8890
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/mk-kugou-checkup.log
+StandardError=append:/var/log/mk-kugou-checkup.log
+
+[Install]
+WantedBy=multi-user.target

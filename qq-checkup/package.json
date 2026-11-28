@@ -1,0 +1,18 @@
+{
+  "name": "qq-checkup",
+  "version": "1.0.0",
+  "private": true,
+  "description": "QQ 音乐歌单体检：和酷狗版同构，跑在 QQ 音乐账号上",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@yakult-green-tea/qq-music-api": "^3.3.9",
+    "opencc-js": "^1.0.5",
+    "pinyin-pro": "^3.27.0"
+  }
+}

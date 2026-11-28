@@ -1,0 +1,26 @@
+# 依赖
+node_modules/
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# 运行期数据（登录态、扫描结果、报告）
+data/
+*.log
+*.bin
+reports/
+sessions.json
+fingerprint.json
+cookie*.json
+scan-latest.json
+
+# 本地配置
+.env
+.env.local
+
+# 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

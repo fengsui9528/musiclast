@@ -1,0 +1,18 @@
+[Unit]
+Description=musiclast · 酷狗歌单整理 (kugou-organizer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/musiclast/kugou-organizer
+Environment=NODE_ENV=production
+Environment=PORT=8893
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+StandardOutput=append:/var/log/mk-kugou-organizer.log
+StandardError=append:/var/log/mk-kugou-organizer.log
+
+[Install]
+WantedBy=multi-user.target

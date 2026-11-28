@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>歌单体检</title>
+<style>
+:root{
+  --bg:#0e1014; --panel:#161920; --panel2:#1c2029; --line:#262b36;
+  --txt:#e6e8ee; --dim:#8a92a6; --accent:#6c8cff; --accent2:#8b5cf6;
+  --ok:#3ecf8e; --warn:#f5a524; --bad:#f45b69;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--txt); display:flex; flex-direction:column; height:100%;
+  font:14px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased; overflow:hidden;
+}
+header{
+  display:flex;align-items:center;gap:10px;padding:14px 20px;
+  border-bottom:1px solid var(--line);background:var(--panel);flex:none;
+}
+.logo{width:9px;height:20px;border-radius:3px;background:linear-gradient(180deg,var(--accent),var(--accent2));flex:none}
+h1{font-size:15px;font-weight:600;letter-spacing:.3px;white-space:nowrap}
+.sub{color:var(--dim);font-size:12px;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{flex:1;display:flex;min-height:0;position:relative}
+
+/* 左栏 */
+.side{width:290px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);min-height:0}
+.search{padding:12px;border-bottom:1px solid var(--line)}
+.search input{
+  width:100%;padding:9px 12px;border-radius:9px;border:1px solid var(--line);
+  background:var(--bg);color:var(--txt);font-size:13px;outline:none;
+}
+.search input:focus{border-color:var(--accent)}
+.list{flex:1;overflow-y:auto;padding:6px}
+.item{
+  display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:9px;cursor:pointer;
+  transition:background .12s;
+}
+.item:hover{background:var(--panel2)}
+.item.on{background:rgba(108,140,255,.14);box-shadow:inset 2px 0 0 var(--accent)}
+.item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .ct{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+.item.dis{opacity:.45;cursor:default}
+
+/* 右栏 */
+.body{flex:1;overflow-y:auto;padding:22px 26px;min-width:0;-webkit-overflow-scrolling:touch}
+.empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dim);text-align:center;padding:20px}
+.empty .big{font-size:15px;color:var(--txt)}
+.only-narrow{display:none}
+.hide{display:none!important}
+
+.title{display:flex;align-items:baseline;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.title h2{font-size:19px;font-weight:650;word-break:break-all}
+.title .meta{color:var(--dim);font-size:12.5px}
+.title .pct{color:var(--accent2);font-size:13px;font-weight:600;margin-left:2px}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin-bottom:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+.card .k{color:var(--dim);font-size:12px;margin-bottom:5px}
+.card .v{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.15}
+.card .v small{font-size:12px;color:var(--dim);font-weight:400;margin-left:3px}
+.card.bad .v{color:var(--bad)} .card.warn .v{color:var(--warn)} .card.ok .v{color:var(--ok)}
+
+.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin:6px 0 14px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+.step{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:pulse 1.2s infinite;flex:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.tab{padding:9px 14px;font-size:13px;color:var(--dim);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;flex:none}
+.tab.on{color:var(--txt);border-bottom-color:var(--accent)}
+.tab b{font-weight:600;margin-left:5px;color:var(--txt)}
+
+table{width:100%;border-collapse:collapse}
+th{
+  text-align:left;font-weight:500;font-size:12px;color:var(--dim);
+  padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1;white-space:nowrap;
+}
+td{padding:8px 10px;border-bottom:1px solid rgba(38,43,54,.55);font-size:13px;vertical-align:middle}
+tr:hover td{background:rgba(108,140,255,.05)}
+tr.sel td{background:rgba(108,140,255,.10)}
+td.n{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.nm{word-break:break-word}
+.tb-wrap{max-height:calc(100vh - 350px);overflow:auto;border-radius:10px;border:1px solid var(--line);-webkit-overflow-scrolling:touch}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
+
+.btn{
+  padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);
+  color:var(--txt);font-size:13px;cursor:pointer;transition:.12s;white-space:nowrap;
+}
+.btn:hover{background:#232836;border-color:#333a48}
+.btn.pri{background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;color:#fff;font-weight:500}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:5px 11px;font-size:12px;border-radius:8px}
+.btn.link{background:none;border:none;color:var(--dim);padding:4px 6px}
+.warnbar{
+  background:rgba(245,165,36,.12);border-bottom:1px solid rgba(245,165,36,.3);
+  color:#ffd08a;padding:8px 20px;font-size:12.5px;display:flex;gap:8px;align-items:center
+}
+.warnbar button{margin-left:auto}
+.tools{display:flex;gap:8px;margin-bottom:12px;align-items:center;flex-wrap:wrap}
+.tools .sp{flex:1}
+.err{background:rgba(244,91,105,.12);border:1px solid rgba(244,91,105,.35);color:#ffb3ba;padding:11px 14px;border-radius:10px;font-size:13px}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#2c323f;border-radius:5px}
+::-webkit-scrollbar-thumb:hover{background:#3a4252}
+
+/* 账号 */
+.acct{display:flex;align-items:center;gap:6px;margin-left:4px}
+.acct .who{font-size:12px;color:var(--dim);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct .who.on{color:var(--ok)}
+.menu-btn{display:none}
+.side-foot{display:none}
+
+/* 弹层 */
+.modal-back{position:fixed;inset:0;background:rgba(4,6,10,.66);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.mhead{display:flex;align-items:center;margin-bottom:14px}
+.mhead b{font-size:15px}
+.mhead .x{margin-left:auto;background:none;border:none;color:var(--dim);font-size:18px;cursor:pointer;line-height:1}
+.mtabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.mtab{padding:8px 12px;font-size:13px;color:var(--dim);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.mtab.on{color:var(--txt);border-bottom-color:var(--accent)}
+.qrbox{width:190px;height:190px;margin:0 auto 10px;background:#fff;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.qrbox img{width:100%;height:100%;object-fit:contain;display:block}
+.qrbox .ph{color:#888;font-size:12px;text-align:center;padding:10px}
+.tip{text-align:center;color:var(--dim);font-size:12.5px;min-height:20px;margin-bottom:10px}
+.tip.ok{color:var(--ok)} .tip.bad{color:var(--bad)}
+.field{width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-size:14px;outline:none;margin-bottom:10px}
+.field:focus{border-color:var(--accent)}
+.row{display:flex;gap:8px}
+.row .field{flex:1}
+.row .btn{flex:none}
+.modal .note{color:var(--dim);font-size:11.5px;margin-top:10px;line-height:1.5}
+.lerr{display:none;color:#ff8f8f;font-size:12.5px;margin-top:10px;line-height:1.55;background:rgba(255,90,90,.08);border:1px solid rgba(255,90,90,.25);border-radius:9px;padding:8px 10px}
+.lerr.on{display:block}
+.gate-err{display:none;margin-top:14px;max-width:560px;color:#ff8f8f;font-size:12.5px;line-height:1.6;background:rgba(255,90,90,.08);border:1px solid rgba(255,90,90,.25);border-radius:9px;padding:9px 11px}
+.gate-err.on{display:block}
+
+/* 选版本 */
+.ver-back{position:fixed;inset:0;background:rgba(4,6,10,.72);z-index:70;display:flex;align-items:center;justify-content:center;padding:14px}
+.ver-box{
+  width:100%;max-width:580px;max-height:88vh;display:flex;flex-direction:column;
+  background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.55)
+}
+.ver-head{display:flex;align-items:center;gap:9px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.ver-head b{font-size:15px}
+.ver-head .cnt{color:var(--dim);font-size:12px}
+.ver-head .x{margin-left:auto;background:none;border:none;color:var(--dim);font-size:17px;cursor:pointer;line-height:1}
+.ver-sub{padding:8px 16px;color:var(--dim);font-size:12px;line-height:1.5;border-bottom:1px solid var(--line)}
+.ver-list{overflow:auto;padding:10px 14px 2px;flex:1}
+.vcard{border:1px solid var(--line);border-radius:11px;margin-bottom:10px;overflow:hidden}
+.vcard .vh{display:flex;align-items:center;gap:8px;padding:9px 11px;background:rgba(255,255,255,.025)}
+.vcard .vh b{font-size:13.5px;font-weight:600}
+.vcard .vh .dur{color:var(--dim);font-size:12px;margin-left:auto;flex:none}
+.vopts{padding:3px 7px 7px}
+.vopt{
+  display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:12.5px;
+  border:1px solid transparent
+}
+.vopt:hover{background:rgba(255,255,255,.04)}
+.vopt.on{background:rgba(124,140,255,.10);border-color:rgba(124,140,255,.4)}
+.vopt input{margin:0;flex:none}
+.vopt .sg{color:var(--txt);flex:none}
+.vopt .nm{color:var(--fg);font-size:12px;flex:none;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.92}
+.vopt .al{color:var(--dim);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vopt .tm{color:var(--dim);font-size:11.5px;margin-left:auto;flex:none}
+.vopt .tag{font-size:10.5px;color:var(--accent2);border:1px solid rgba(89,214,160,.4);border-radius:5px;padding:0 5px;flex:none}
+.vloading{padding:8px;color:var(--dim);font-size:12px}
+.vmore{padding:0 10px 8px}
+.vmore button{background:none;border:none;color:var(--dim);font-size:11.5px;cursor:pointer;padding:2px 0}
+.vmore button:hover{color:var(--txt)}
+.ver-foot{display:flex;align-items:center;gap:10px;padding:11px 16px;border-top:1px solid var(--line)}
+.ver-foot .st{flex:1;color:var(--dim);font-size:12px}
+
+/* 手机端：左栏变抽屉 */
+@media (max-width:860px){
+  header{padding:10px 12px;gap:8px}
+  h1{font-size:14px}
+  .sub{display:none}
+  .menu-btn{display:inline-flex;align-items:center;justify-content:center;padding:6px 9px}
+  .side{
+    position:fixed;z-index:50;top:0;left:0;bottom:0;width:min(84vw,320px);border-right:1px solid var(--line);
+    transform:translateX(-102%);transition:transform .22s ease;box-shadow:10px 0 30px rgba(0,0,0,.35);
+    padding-top:8px;
+  }
+  .side.open{transform:none}
+  .backdrop{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:45}
+  .body{padding:14px 12px}
+  .cards{grid-template-columns:repeat(2,1fr);gap:8px}
+  .card{padding:10px 12px}
+  .card .v{font-size:19px}
+  .tb-wrap{max-height:none;overflow-x:auto}
+  table{min-width:100%}
+  .title h2{font-size:17px}
+  .tools .btn{padding:7px 11px;font-size:12.5px}
+  .acct .who{max-width:86px}
+  th.m-hide,td.m-hide{display:none}
+  .side-foot{
+    display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line);
+    background:var(--panel);flex:none;
+  }
+  .side-foot .sf-who{flex:1;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .side-foot .sf-who.on{color:var(--ok)}
+  .only-wide{display:none}
+  .only-narrow{display:block}
+  .ver-back{padding:0;align-items:flex-end}
+  .ver-box{max-width:none;max-height:93vh;border-radius:16px 16px 0 0}
+  .vopt .al{display:none}
+  .ver-foot{padding:10px 12px}
+  .ver-foot #verDefault{font-size:12px;padding:7px 10px}
+}
+@media (max-width:420px){
+  .acct .who{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <button class="btn sm menu-btn" id="menu" title="歌单列表">☰</button>
+  <div class="logo"></div>
+  <h1>歌单体检 <em style="font-style:normal;font-size:12px;color:var(--dim);font-weight:600;margin-left:6px">QQ 音乐</em></h1>
+  <span class="sub" id="hint">选左边的歌单，查它缺了哪些歌</span>
+  <div class="acct">
+    <span class="who js-who" id="who">未登录</span>
+    <button class="btn sm js-login" id="acctBtn">登录</button>
+    <button class="btn sm hide js-logout" id="logoutBtn" title="退出当前设备上的QQ 音乐账号">退出</button>
+  </div>
+  <button class="btn sm" id="refresh" title="重新拉歌单列表：新建歌单、改名、加歌后点这里">↻</button>
+</header>
+
+<main>
+  <aside class="side" id="side">
+    <div class="search"><input id="q" placeholder="搜歌单 / 歌手名…" autocomplete="off"></div>
+    <div class="list" id="list"></div>
+    <div class="side-foot">
+      <span class="sf-who js-who">未登录</span>
+      <button class="btn sm js-login" id="acctBtn2">登录</button>
+      <button class="btn sm hide js-logout" id="logoutBtn2">退出</button>
+    </div>
+  </aside>
+  <div class="backdrop hide" id="backdrop"></div>
+
+  <section class="body">
+    <div class="empty hide" id="gate">
+      <div class="big">先登录你自己的QQ 音乐账号</div>
+      <div class="only-wide" id="gateSubW">一人一号：服务器上没有公共账号，登录后才能看到自己的歌单</div>
+      <div class="only-narrow" id="gateSubN">一人一号：登录后才能看到自己的歌单</div>
+      <button class="btn pri" id="gateLogin">登录QQ 音乐账号</button>
+      <div class="gate-err" id="gateErr"></div>
+    </div>
+
+    <div class="empty hide" id="empty">
+      <div class="big">还没选歌单</div>
+      <div class="only-wide">左边点一个，程序会去拉这个歌手的全部作品，跟你歌单比对</div>
+      <div class="only-narrow">点左上角 ☰ 选歌单，程序会去拉这个歌手的全部作品，跟你歌单比对</div>
+    </div>
+
+    <div class="hide" id="running">
+      <div class="title"><h2 id="rName">—</h2><span class="meta">正在体检</span><span class="pct" id="rPct"></span></div>
+      <div class="bar"><i id="rBar"></i></div>
+      <div class="step"><span class="dot"></span><span id="rMsg">准备中…</span></div>
+    </div>
+
+    <div class="hide" id="result"></div>
+  </section>
+</main>
+
+<div class="modal-back hide" id="loginModal">
+  <div class="modal">
+    <div class="mhead"><b>登录自己的QQ 音乐账号</b><button class="x" id="mClose">✕</button></div>
+    <div class="mtabs">
+      <div class="mtab on" data-m="qqmusic">QQ 音乐 App</div>
+      <div class="mtab" data-m="qq">手机 QQ</div>
+      <div class="mtab" data-m="wechat">微信</div>
+    </div>
+    <div id="paneQR">
+      <div class="qrbox" id="qrBox"><div class="ph">二维码加载中…</div></div>
+      <div class="tip" id="qrTip">用 QQ 音乐 App 扫码，并在手机上点确认</div>
+      <button class="btn" id="qrRefresh" style="width:100%">刷新二维码</button>
+    </div>
+    <div class="lerr" id="loginErr"></div>
+    <div class="note">一人一号：每台设备登录自己的QQ 音乐账号，登录态只存在该设备上，互不影响。</div>
+  </div>
+</div>
+
+<div id="verBack" class="ver-back hide">
+  <div class="ver-box">
+    <div class="ver-head">
+      <b>选择版本</b>
+      <span class="cnt" id="verCnt"></span>
+      <button class="x" id="verClose" title="关闭">✕</button>
+    </div>
+    <div class="ver-sub">每首选一个要加入的版本，没选的不会加。默认列出了各歌手的版本（「歌手页」是体检时对上的那条，排在最前），可以自己挑。</div>
+    <div class="ver-list" id="verList"></div>
+    <div class="ver-foot">
+      <span class="st" id="verStat">还没选</span>
+      <button class="btn sm" id="verDefault">都用歌手页版本</button>
+      <button class="btn pri" id="verOk" disabled>加入歌单</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hide" style="position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:80;background:#232836;border:1px solid var(--line);color:var(--txt);padding:9px 16px;border-radius:10px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.4)"></div>
+
+<script>
+const BASE = location.pathname.replace(/\/index\.html$/,'').replace(/\/$/,'');
+const $ = (id) => document.getElementById(id);
+const DEV = (()=>{
+  let d = localStorage.getItem('mk_dev');
+  if(!d){
+    d = (crypto.randomUUID ? crypto.randomUUID() : 'd'+Math.random().toString(36).slice(2)+Date.now().toString(36));
+    localStorage.setItem('mk_dev', d);
+  }
+  return d;
+})();
+
+let lists = [], cur = null, poll = null, tab = 'studio', sel = new Set(), me = null;
+
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+async function api(path, opt){
+  const o = Object.assign({}, opt || {});
+  o.headers = Object.assign({'x-mk-device': DEV}, o.headers || {});
+  let r;
+  try { r = await fetch(BASE + path, o); } catch(e){ throw new Error('连不上服务器，检查网络后重试'); }
+  let j;
+  try { j = await r.json(); } catch(e){ throw new Error('服务器返回异常（HTTP '+r.status+'）'); }
+  if(j && j.needLogin){ showGate(); }
+  return j;
+}
+
+let toastTimer = null;
+function toast(msg){
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.remove('hide');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.add('hide'), 2600);
+}
+
+/* ---------- 账号 ---------- */
+function setAcctUI(){
+  const logged = !!(me && me.logged);
+  const txt = logged ? ('已登录' + (me.userid ? ' id ' + me.userid : '')) : '未登录';
+  document.querySelectorAll('.js-login').forEach(b=>b.classList.toggle('hide', logged));
+  document.querySelectorAll('.js-logout').forEach(b=>b.classList.toggle('hide', !logged));
+  document.querySelectorAll('.js-who').forEach(w=>{ w.textContent = txt; w.classList.toggle('on', logged); });
+}
+async function loadMe(){
+  try{
+    me = await api('/api/me');
+  }catch(e){
+    me = { logged:false, needLogin:true };
+  }
+  setAcctUI();
+  if(!me || !me.logged) showGate(); else hideGate();
+  return me;
+}
+
+function showGate(reason){
+  if(poll){ clearInterval(poll); poll = null; }
+  $('gate').classList.remove('hide');
+  $('empty').classList.add('hide');
+  $('running').classList.add('hide');
+  $('result').classList.add('hide');
+  $('list').innerHTML = '<div class="item dis">登录后显示你的歌单</div>';
+  $('hint').textContent = '';
+  const ge = $('gateErr');
+  if(ge){
+    if(reason){ ge.textContent = reason; ge.classList.add('on'); }
+    else { ge.textContent = ''; ge.classList.remove('on'); }
+  }
+}
+function hideGate(){ $('gate').classList.add('hide'); if(!cur && !result.innerHTML) $('empty').classList.remove('hide'); }
+
+let qrTimer = null, qrKey = '';
+function loginErr(text){
+  const el = $('loginErr');
+  if(!el) return;
+  if(!text){ el.textContent = ''; el.classList.remove('on'); return; }
+  el.textContent = text; el.classList.add('on');
+}
+let channel = 'qqmusic';
+const CH_TIP = {
+  qqmusic: '用 QQ 音乐 App 扫码，并在手机上点确认',
+  qq: '用手机 QQ 扫码，并在手机上点确认',
+  wechat: '用微信扫码，并在手机上点确认'
+};
+async function openLogin(){
+  loginErr('');
+  $('loginModal').classList.remove('hide');
+  switchMode('qqmusic');
+}
+function closeLogin(){
+  $('loginModal').classList.add('hide');
+  clearInterval(qrTimer); qrTimer = null; qrKey = '';
+  loginErr('');
+}
+function switchMode(m){
+  loginErr('');
+  channel = m;
+  document.querySelectorAll('.mtab').forEach(x=>x.classList.toggle('on', x.dataset.m===m));
+  clearInterval(qrTimer); qrTimer = null; qrKey = '';
+  startQR();
+}
+function setTip(id, text, cls){
+  const el = $(id); el.textContent = text;
+  el.className = 'tip' + (cls ? ' '+cls : '');
+}
+async function startQR(){
+  clearInterval(qrTimer); qrTimer=null; qrKey='';
+  loginErr('');
+  $('qrBox').innerHTML = '<div class="ph">二维码加载中…</div>';
+  setTip('qrTip','正在获取二维码…');
+  try{
+    const r = await api('/api/login/qr', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({channel})});
+    if(!r.ok) throw new Error(r.error || '获取失败');
+    qrKey = r.key;
+    $('qrBox').innerHTML = '<img alt="QQ 音乐登录二维码" src="'+r.img+'">';
+    setTip('qrTip', CH_TIP[channel] || CH_TIP.qqmusic);
+    qrTimer = setInterval(checkQR, 2000);
+  }catch(e){
+    $('qrBox').innerHTML = '<div class="ph">二维码加载失败</div>';
+    setTip('qrTip', '二维码加载失败', 'bad');
+    loginErr(e.message);
+  }
+}
+async function checkQR(){
+  if(!qrKey) return;
+  try{
+    const r = await api('/api/login/qr/status?key='+encodeURIComponent(qrKey));
+    if(!r.ok){
+      // 扫码成功但后端判定失败（例如拿到 token 却读不了歌单）：停下来把原因写清楚，别默默重试
+      clearInterval(qrTimer); qrTimer=null;
+      setTip('qrTip','登录没成功', 'bad');
+      loginErr(r.error || '登录失败，点「刷新二维码」重试');
+      return;
+    }
+    if(r.status === 2){ setTip('qrTip','已扫码，请在手机上点「确认登录」'); loginErr(''); }
+    else if(r.status === 4){
+      clearInterval(qrTimer); qrTimer=null;
+      setTip('qrTip','登录成功', 'ok');
+      loginErr('');
+      onLoginOk();
+    }else if(r.status === 0){
+      clearInterval(qrTimer); qrTimer=null;
+      setTip('qrTip','二维码已过期，点下面刷新', 'bad');
+    }
+  }catch(e){
+    // 网络抖动：忽略单次失败，但连续失败要提示
+    qrFails++;
+    if(qrFails >= 5){ qrFails = 0; loginErr('网络不稳定，扫码状态查不到：' + e.message); }
+  }
+}
+let qrFails = 0;
+async function onLoginOk(){
+  toast('登录成功');
+  setTimeout(closeLogin, 500);
+  lists = [];
+  resetView();
+  await loadMe();
+  hideGate();
+  await loadLists(true);
+  restoreJob();
+}
+async function logout(){
+  if(!confirm('退出这台设备上的QQ 音乐账号？退出后需要重新登录才能看自己的歌单。')) return;
+  try{
+    await api('/api/logout', {method:'POST'});
+    toast('已退出');
+    lists = []; cur = null;
+    resetView();
+    await loadMe();
+  }catch(e){ toast(e.message); }
+}
+function resetView(){
+  if(poll){ clearInterval(poll); poll = null; }
+  cur = null; sel = new Set();
+  $('result').classList.add('hide');
+  $('result').innerHTML = '';
+  $('running').classList.add('hide');
+  $('empty').classList.remove('hide');
+}
+
+/* ---------- 歌单列表 ---------- */
+async function loadLists(force){
+  if(!me || !me.logged){ showGate(); return; }
+  if(!lists.length) $('list').innerHTML = '<div class="item dis">读取歌单列表…（第一次要几秒）</div>';
+  $('refresh').disabled = true;
+  try{
+    const r = await api('/api/playlists' + (force?'?force=1':''));
+    if(!r.ok) throw new Error(r.error||'读取失败');
+    lists = r.lists;
+    const t = r.at ? new Date(r.at) : new Date();
+    const hh = String(t.getHours()).padStart(2,'0'), mm = String(t.getMinutes()).padStart(2,'0');
+    $('hint').textContent = `共 ${r.total} 个歌单 · ${hh}:${mm} 更新`;
+    render();
+  }catch(e){
+    const raw = e.message || '';
+    const expired = /20017|登录身份失效/.test(raw);
+    if(expired){
+      toast('登录已失效，请重新登录');
+      me = { logged:false, needLogin:true };
+      setAcctUI();
+      api('/api/logout', {method:'POST'}).catch(()=>{});
+      showGate('这台设备上的QQ 音乐登录已失效（20017），请重新扫码登录。');
+      $('refresh').disabled = false;
+      return;
+    }
+    $('list').innerHTML = `<div class="item dis">读取失败：${esc(raw)}</div>`;
+    $('hint').textContent = '读取失败';
+  }
+  $('refresh').disabled = false;
+}
+
+function render(){
+  const kw = $('q').value.trim().toLowerCase();
+  const arr = kw ? lists.filter(l=>l.name.toLowerCase().includes(kw)) : lists;
+  if(!arr.length){ $('list').innerHTML = '<div class="item dis">没有匹配的歌单</div>'; return; }
+  $('list').innerHTML = arr.map(l=>`
+    <div class="item ${cur&&cur.listid===l.listid?'on':''}" data-id="${l.listid}" data-name="${esc(l.name)}" data-type="${l.type||0}" data-tid="${l.tid||0}" data-dirid="${l.dirId||0}">
+      <span class="nm">${esc(l.name)}</span><span class="ct">${l.count}</span>
+    </div>`).join('');
+  $('list').querySelectorAll('.item[data-id]').forEach(el=>{
+    el.onclick = ()=>{ closeSide(); start(el.dataset.name, el.dataset.id, el.dataset.type, el.dataset.tid, el.dataset.dirid); };
+  });
+}
+
+function openSide(){ $('side').classList.add('open'); $('backdrop').classList.remove('hide'); }
+function closeSide(){ $('side').classList.remove('open'); $('backdrop').classList.add('hide'); }
+
+async function start(name, id, type, tid, dirId){
+  if(!me || !me.logged){ openLogin(); return; }
+  if(poll) { clearInterval(poll); poll = null; }
+  cur = { listid: Number(id), tid: Number(tid||id)||0, dirId: Number(dirId||0)||0, name, type: Number(type||0) };
+  tab = 'studio'; sel = new Set();
+  render();
+  $('empty').classList.add('hide');
+  $('result').classList.add('hide');
+  $('running').classList.remove('hide');
+  $('rName').textContent = name;
+  $('rMsg').textContent = '准备中…';
+  $('rBar').style.width = '0%';
+  $('rPct').textContent = '';
+
+  try{
+    const r = await api('/api/checkup',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ name, listid: id, tid: cur.tid, dirId: cur.dirId, type: type || 0 })
+    });
+    if(!r.ok) throw new Error(r.error || '启动失败');
+    poll = setInterval(tick, 900);
+    tick();
+  }catch(e){
+    $('running').classList.add('hide');
+    $('result').classList.remove('hide');
+    $('result').innerHTML = `<div class="err">启动失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function tick(){
+  try{
+    const r = await api('/api/job');
+    const j = r.job;
+    if(!j) return;
+    $('rMsg').textContent = j.msg || '';
+    const pct = j.total ? Math.min(100, Math.round(j.acc/j.total*100)) : (typeof j.pct === 'number' ? Math.min(99, j.pct) : 30);
+    $('rBar').style.width = (j.running ? pct : 100) + '%';
+    const pc = $('rPct'); if(pc) pc.textContent = j.running ? pct + '%' : '';
+
+    if(!j.running){
+      clearInterval(poll); poll = null;
+      $('running').classList.add('hide');
+      if(j.error || (j.result && !j.result.ok)){
+        $('result').classList.remove('hide');
+        $('result').innerHTML = `<div class="err">${esc(j.error || j.result.reason)}</div>`;
+        return;
+      }
+      draw(j.result);
+      setTimeout(()=>loadLists(true), 300);
+    }
+  }catch(e){ /* 忽略单次失败 */ }
+}
+
+/* ---------- 结果 ---------- */
+function rowsOf(d){
+  return tab==='liveOwn' ? (d.missing.liveOwn||[])
+    : tab==='liveCover' ? (d.missing.liveCover||[])
+    : tab==='live' ? d.missing.live
+    : tab==='extra' ? d.extra : d.missing.studio;
+}
+function canSelect(){ return tab!=='extra'; }
+
+function counts(d){
+  const studio = d.missing.studio.length;
+  const own = (d.missing.liveOwn||[]).length;
+  const cover = (d.missing.liveCover||[]).length;
+  return { studio, own, cover, extra: d.extra.length, covered: d.unique.all - studio - own - cover };
+}
+
+function draw(d){
+  tab = 'studio'; sel = new Set();
+  const el = $('result');
+  const c = counts(d);
+  $('empty').classList.add('hide');
+  $('running').classList.add('hide');
+  el.classList.remove('hide');
+  el.innerHTML = `
+    <div class="title">
+      <h2>${esc(d.playlist.name)}</h2>
+      <span class="meta">歌手 ${esc(d.artist.mid || d.artist.id || '')} · 歌单现有 ${d.playlist.count} 首 · 歌手页单曲 ${d.api.audioTotal} 条 / 专辑 ${d.api.albumTotal} 张</span>
+    </div>
+    <div class="cards">
+      <div class="card bad"><div class="k">缺正式作品</div><div class="v" data-c="studio">${c.studio}<small>首</small></div></div>
+      <div class="card warn"><div class="k">缺原唱现场</div><div class="v" data-c="own">${c.own}<small>首</small></div></div>
+      <div class="card"><div class="k">缺翻唱现场</div><div class="v" data-c="cover">${c.cover}<small>首</small></div></div>
+      <div class="card ok"><div class="k">已覆盖</div><div class="v" data-c="covered">${c.covered}<small>个</small></div></div>
+      <div class="card"><div class="k">歌单里的野歌</div><div class="v" data-c="extra">${c.extra}<small>首</small></div></div>
+    </div>
+    <div class="tabs" id="tabs">
+      <div class="tab on" data-t="studio">缺·正式作品<b data-tb="studio">${c.studio}</b></div>
+      <div class="tab" data-t="liveOwn">缺·原唱现场<b data-tb="own">${c.own}</b></div>
+      <div class="tab" data-t="liveCover">缺·翻唱现场<b data-tb="cover">${c.cover}</b></div>
+      <div class="tab" data-t="extra">野歌<b data-tb="extra">${c.extra}</b></div>
+    </div>
+    <div class="tools">
+      <button class="btn pri" id="dlCur">导出当前列表 CSV</button>
+      <label class="btn sm" style="display:none" id="selAllWrap"><input type="checkbox" id="selAll" style="margin-right:5px">全选</label>
+      <button class="btn sm pri hide" id="addBtn">加入歌单</button>
+      <span class="sp"></span>
+      <span class="meta" style="color:var(--dim);font-size:12px">已过滤综艺/采访/串烧等非歌曲内容 ${d.unique.junkSources} 条</span>
+    </div>
+    <div class="tb-wrap"><table id="tb"></table></div>`;
+
+  el.querySelectorAll('.tab').forEach(t=>{
+    t.onclick = ()=>{
+      tab = t.dataset.t;
+      sel = new Set();
+      el.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+      t.classList.add('on');
+      table(d);
+    };
+  });
+  $('dlCur').onclick = ()=> dl(tab);
+  $('selAll').onchange = (e)=>{
+    sel = new Set();
+    if(e.target.checked){
+      rowsOf(d).forEach((t)=>{ if(t.hash) sel.add(t.hash); });
+    }
+    table(d);
+  };
+  $('addBtn').onclick = ()=> addSelected(d);
+  table(d);
+}
+
+function updateAddBtn(d){
+  const n = sel.size;
+  const btn = $('addBtn'), wrap = $('selAllWrap');
+  if(wrap) wrap.style.display = canSelect() ? '' : 'none';
+  if(btn){
+    btn.classList.toggle('hide', !canSelect() || n===0);
+    btn.textContent = `加入歌单${n?`（${n}）`:''}`;
+  }
+  const sa = $('selAll');
+  if(sa){
+    const rows = rowsOf(d).filter(t=>t.hash);
+    sa.checked = n>0 && n===rows.length;
+    sa.disabled = !rows.length;
+  }
+}
+
+function table(d){
+  const rows = rowsOf(d);
+  const tb = $('tb');
+  const withCk = canSelect();
+  if(!rows.length){
+    tb.innerHTML = `<tr><td colspan="${withCk?5:3}" style="color:var(--dim);padding:22px">${tab==='extra'?'歌单里没有多出来的歌':'这里没有内容，说明不缺 🎉'}</td></tr>`;
+    updateAddBtn(d);
+    return;
+  }
+  const head = tab==='extra'
+    ? '<tr><th style="width:60%">歌名</th><th>实际歌手</th><th>时长</th></tr>'
+    : `<tr>${withCk?'<th style="width:34px"></th>':''}<th style="width:38%">歌名</th><th class="m-hide" style="width:14%">发行时间</th><th class="m-hide" style="width:34%">专辑</th><th>时长</th></tr>`;
+  const body = rows.map((t)=>{
+    const dur = t.duration ? fmt(t.duration) : '—';
+    const on = withCk && t.hash && sel.has(t.hash);
+    if(tab==='extra') return `<tr><td class="nm">${esc(t.name)}</td><td class="n">${esc(t.singer||'')}</td><td class="n">${dur}</td></tr>`;
+    const ck = withCk ? `<td><input type="checkbox" class="ck" data-hash="${esc(t.hash||'')}" ${on?'checked':''} ${t.hash?'':'disabled'}></td>` : '';
+    return `<tr class="${on?'sel':''}">${ck}<td class="nm">${esc(t.name)}</td><td class="n m-hide">${esc(t.pubDate||'')}</td><td class="n m-hide" style="font-size:12px">${esc(t.albumName||'')}</td><td class="n">${dur}</td></tr>`;
+  }).join('');
+  tb.innerHTML = head + body;
+
+  if(withCk){
+    tb.querySelectorAll('input.ck').forEach(box=>{
+      box.onchange = ()=>{
+        const h = box.dataset.hash;
+        if(!h) return;
+        if(box.checked) sel.add(h); else sel.delete(h);
+        box.closest('tr').classList.toggle('sel', box.checked);
+        updateAddBtn(d);
+      };
+    });
+  }
+  updateAddBtn(d);
+}
+
+function addSelected(d){
+  const rows = rowsOf(d);
+  const picked = rows.filter(t=>t.hash && sel.has(t.hash));
+  if(!picked.length) return toast('先勾选要加的歌');
+  verOpen(d, picked);
+}
+
+/* ---------- 选版本再加 ---------- */
+let verCtx = null, verBusy = false;
+const verCard = (h)=> document.querySelector(`.vcard[data-h="${h}"]`);
+
+function verOpen(d, picked){
+  verCtx = {
+    d, listid: d.playlist.listid, dirId: (cur && cur.dirId) || d.playlist.dirId || 0, type: (cur && cur.type) || 0,
+    artist: (d.artist && d.artist.name) || '',
+    rows: picked.slice(), sel: new Map(), cand: new Map(), allSet: new Set(),
+  };
+  $('verCnt').textContent = `共 ${picked.length} 首`;
+  $('verList').innerHTML = picked.map(t=>`
+    <div class="vcard" data-h="${esc(t.hash)}">
+      <div class="vh"><b>${esc(t.name)}</b><span class="dur">${t.duration?fmt(t.duration):''}</span></div>
+      <div class="vopts"><div class="vloading">正在查版本…</div></div>
+      <div class="vmore"><button data-more="${esc(t.hash)}" class="hide">也搜其他歌手的版本</button></div>
+    </div>`).join('');
+  $('verBack').classList.remove('hide');
+  verStat();
+  picked.forEach(t=>verLoad(t, 'all'));
+}
+
+async function verLoad(t, scope){
+  const card = verCard(t.hash);
+  if(!card || !verCtx) return;
+  const all = scope === 'all';
+  const key = (all?'a:':'o:') + t.hash;
+  try{
+    if(!verCtx.cand.has(key)){
+      const r = await api('/api/versions',{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ name: t.name, singer: verCtx.artist, all: all, mid: t.hash }),
+      });
+      if(!r.ok) throw new Error(r.error || '查版本失败');
+      verCtx.cand.set(key, r.list || []);
+    }
+    if(all) verCtx.allSet.add(t.hash); else verCtx.allSet.delete(t.hash);
+  }catch(e){
+    card.querySelector('.vopts').innerHTML = `<div class="vloading" style="color:#ff8f8f">${esc(e.message)}</div>`;
+    return;
+  }
+  if(verCtx) verRender(t);
+}
+
+function verRender(t){
+  const card = verCard(t.hash);
+  if(!card || !verCtx) return;
+  const showingAll = verCtx.allSet.has(t.hash);
+  const list = verCtx.cand.get((showingAll ? 'a:' : 'o:') + t.hash) || [];
+  const own = {
+    name: t.name, singer: t.singer || verCtx.artist, duration: t.duration || 0, hash: t.hash,
+    album_id: t.albumId || 0, id: t.songId || t.mixsongid || 0, mixsongid: t.songId || t.mixsongid || 0,
+    album: t.album || t.albumName || '', tag: '歌手页',
+  };
+  const opts = [own], seen = new Set([own.hash]);
+  for(const x of list){ if(!x || !x.hash || seen.has(x.hash)) continue; seen.add(x.hash); opts.push(x); }
+  const prev = verCtx.sel.get(t.hash);
+  if(prev && !opts.some(o=>o.hash===prev.hash)) verCtx.sel.delete(t.hash);
+  const sel = verCtx.sel.get(t.hash);
+  card._opts = opts;
+  card.querySelector('.vopts').innerHTML = opts.map((o,i)=>`
+    <label class="vopt ${sel && sel.hash===o.hash ?'on':''}">
+      <input type="radio" name="v_${esc(t.hash)}" data-i="${i}" ${sel && sel.hash===o.hash ?'checked':''}>
+      <span class="sg">${esc(o.singer||'')}</span>
+      ${o.name && o.name !== t.name ? `<span class="nm">${esc(o.name)}</span>` : ''}
+      <span class="al">${esc(o.album||'')}</span>
+      ${o.tag?`<span class="tag">${o.tag}</span>`:''}
+      <span class="tm">${o.duration?fmt(o.duration):''}</span>
+    </label>`).join('') || '<div class="vloading">没查到别的版本</div>';
+  card.querySelectorAll('input[type=radio]').forEach(inp=>{
+    inp.onchange = ()=>{
+      const o = card._opts[Number(inp.dataset.i)];
+      if(!o) return;
+      verCtx.sel.set(t.hash, o);
+      card.querySelectorAll('.vopt').forEach(l=> l.classList.toggle('on', l.contains(inp)));
+      verStat();
+    };
+  });
+  const more = card.querySelector('[data-more]');
+  if(more){
+    const showingAll = verCtx.allSet.has(t.hash);
+    more.classList.remove('hide');
+    more.disabled = false;
+    more.textContent = showingAll ? '只看本歌手的版本' : '也搜其他歌手的版本';
+    more.onclick = ()=>{
+      more.disabled = true;
+      more.textContent = '查询中…';
+      verLoad(t, showingAll ? 'own' : 'all');
+    };
+  }
+}
+
+function verStat(){
+  const n = verCtx ? verCtx.sel.size : 0;
+  const total = verCtx ? verCtx.rows.length : 0;
+  const st = $('verStat'); if(st) st.textContent = n ? `已选 ${n} / ${total} 首` : '还没选';
+  const ok = $('verOk');
+  if(ok){ ok.disabled = !n; ok.textContent = n ? `加入歌单（${n}）` : '加入歌单'; }
+}
+
+function verUseDefaults(){
+  if(!verCtx) return;
+  for(const t of verCtx.rows){
+    const card = verCard(t.hash);
+    const own = (card && card._opts && card._opts[0]) || {
+      name: t.name, singer: t.singer || verCtx.artist, duration: t.duration || 0,
+      hash: t.hash, album_id: t.albumId || 0, mixsongid: t.mixsongid || 0,
+    };
+    verCtx.sel.set(t.hash, own);
+    verRender(t);
+  }
+  verStat();
+}
+
+function verClose(){
+  $('verBack').classList.add('hide');
+  verCtx = null;
+  $('verList').innerHTML = '';
+}
+
+async function verConfirm(){
+  if(!verCtx || verBusy) return;
+  const ctx = verCtx;
+  const rows = ctx.rows.filter(t=>ctx.sel.has(t.hash));
+  const items = rows.map(t=>{
+    const o = ctx.sel.get(t.hash);
+    return { name: o.name, hash: o.hash, album_id: o.album_id || 0, id: o.id || o.mixsongid || 0, mixsongid: o.mixsongid || o.id || 0 };
+  });
+  if(!items.length) return toast('还没选版本');
+  verBusy = true;
+  const ok = $('verOk');
+  if(ok){ ok.disabled = true; ok.textContent = '加入中…'; }
+  try{
+    const r = await api('/api/add-tracks',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ listid: ctx.listid, dirId: ctx.dirId || (cur&&cur.dirId) || 0, type: ctx.type, items }),
+    });
+    if(!r.ok) throw new Error(r.error || '添加失败');
+    toast(`已加入 ${r.count} 首`);
+    const d = ctx.d, hashes = new Set(rows.map(t=>t.hash));
+    d.missing.studio = d.missing.studio.filter(t=>!hashes.has(t.hash));
+    if(d.missing.liveOwn) d.missing.liveOwn = d.missing.liveOwn.filter(t=>!hashes.has(t.hash));
+    if(d.missing.liveCover) d.missing.liveCover = d.missing.liveCover.filter(t=>!hashes.has(t.hash));
+    d.missing.live = d.missing.live.filter(t=>!hashes.has(t.hash));
+    sel = new Set();
+    verClose();
+    recalc(d); table(d); loadLists(true);
+  }catch(e){
+    toast('添加失败：' + e.message);
+  }finally{
+    verBusy = false;
+    if($('verOk')){ $('verOk').disabled = false; verStat(); }
+  }
+}
+
+function recalc(d){
+  const c = counts(d);
+  const set = (k, v)=>{ const el = document.querySelector(`[data-c="${k}"]`); if(el) el.innerHTML = v + '<small>' + (k==='covered'?'个':'首') + '</small>'; };
+  set('studio', c.studio); set('own', c.own); set('cover', c.cover); set('covered', c.covered); set('extra', c.extra);
+  const tb = (k,v)=>{ const el = document.querySelector(`[data-tb="${k}"]`); if(el) el.textContent = v; };
+  tb('studio', c.studio); tb('own', c.own); tb('cover', c.cover); tb('extra', c.extra);
+}
+
+function fmt(s){
+  s = Number(s)||0;
+  return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+}
+
+async function dl(kind){
+  try{
+    const r = await fetch(BASE + '/api/export', {
+      method: 'POST',
+      headers: { 'x-mk-device': DEV, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: kind })
+    });
+    if(!r.ok){
+      let msg = 'HTTP ' + r.status;
+      try{ const j = await r.json(); if(j && j.error) msg = j.error; }catch(e){}
+      throw new Error(msg);
+    }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = ((cur && cur.name) || '歌单') + '-' + kind + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=> URL.revokeObjectURL(url), 5000);
+  }catch(e){
+    toast('导出失败：' + e.message);
+  }
+}
+
+/* ---------- 事件 ---------- */
+$('q').addEventListener('input', render);
+$('refresh').onclick = ()=> loadLists(true);
+$('menu').onclick = openSide;
+$('backdrop').onclick = closeSide;
+$('acctBtn').onclick = openLogin;
+$('acctBtn2').onclick = openLogin;
+$('logoutBtn').onclick = logout;
+$('logoutBtn2').onclick = logout;
+$('mClose').onclick = closeLogin;
+$('loginModal').onclick = (e)=>{ if(e.target === $('loginModal')) closeLogin(); };
+document.querySelectorAll('.mtab').forEach(m=>{ m.onclick = ()=> switchMode(m.dataset.m); });
+$('qrRefresh').onclick = startQR;
+$('verClose').onclick = verClose;
+$('verOk').onclick = verConfirm;
+$('verDefault').onclick = verUseDefaults;
+$('verBack').onclick = (e)=>{ if(e.target === $('verBack')) verClose(); };
+
+/* ---------- 启动 ---------- */
+async function restoreJob(){
+  if(!me || !me.logged) return;
+  try{
+    const r = await api('/api/job');
+    const j = r.job;
+    if(!j) return;
+    cur = { listid: j.listid, name: j.name, type: j.type };
+    if(j.running){
+      $('empty').classList.add('hide');
+      $('result').classList.add('hide');
+      $('running').classList.remove('hide');
+      $('rName').textContent = j.name;
+      $('rMsg').textContent = j.msg || '';
+      $('rPct').textContent = j.total ? Math.min(100, Math.round(j.acc/j.total*100)) + '%' : '';
+      if(poll) clearInterval(poll);
+      poll = setInterval(tick, 900);
+      tick();
+      return;
+    }
+    if(j.result && j.result.ok){ draw(j.result); return; }
+    if(j.error || (j.result && !j.result.ok)){
+      $('empty').classList.add('hide');
+      $('running').classList.add('hide');
+      $('result').classList.remove('hide');
+      $('result').innerHTML = `<div class="err">${esc(j.error || (j.result && j.result.reason) || '上次体检出错')}</div>`;
+    }
+  }catch(e){}
+}
+
+$('gateLogin').onclick = openLogin;
+
+loadMe().then(()=>{ if(me && me.logged){ loadLists(); restoreJob(); } });
+</script>
+</body>
+</html>
