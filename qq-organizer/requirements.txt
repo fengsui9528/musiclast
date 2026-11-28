@@ -1,2 +1,2 @@
-# qq-organizer 依赖（Python ≥3.10）
-qqmusic-api-python>=0.4.0
+# qq-organizer 依赖（Python >=3.10）
+qqmusic-api-python>=0.9.0
