@@ -1,0 +1,10 @@
+# 统一换行：仓库内一律 LF，避免 Windows/服务器之间来回转换产生整文件 diff
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.exe binary
+*.zip binary
+*.bin binary
