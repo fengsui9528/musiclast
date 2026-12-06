@@ -283,6 +283,91 @@ def normalize(s):
     return s.lower()
 
 
+
+# ============================================================
+# 同名歌单合并（与酷狗整理器同一套「同名」规则）
+# ============================================================
+_SUFFIX_NUM = re.compile(r"[\(（\[【]\d+[\)）\]】]$")
+_SUFFIX_COPY = re.compile(r"[-—_·]*(?:副本|拷贝|copy)\d*$", re.I)
+_GENERIC_TAIL = re.compile(r"(?:的)?歌单(?:集|列表)?\d*$", re.I)
+_BARE_BLACKLIST = {"我", "我的", "新建", "默认", "收藏", "喜欢", "新", "全部", "所有"}
+
+
+def norm_name(raw):
+    """名字归一化：去空白、去结尾 (2)（3）[2]、去「- 副本」、去结尾多余的「歌单」这类泛称。"""
+    n = re.sub(r"\s+", "", str(raw or ""))
+    for _ in range(5):
+        before = n
+        n = _SUFFIX_NUM.sub("", n)
+        n = _SUFFIX_COPY.sub("", n)
+        if n == before:
+            break
+    bare = _GENERIC_TAIL.sub("", n)
+    if bare and bare != n and len(bare) >= 2 and bare not in _BARE_BLACKLIST:
+        n = bare
+    return n.lower()
+
+
+def name_has_generic_tail(raw):
+    n = re.sub(r"\s+", "", str(raw or ""))
+    return bool(_GENERIC_TAIL.search(n) and _GENERIC_TAIL.sub("", n))
+
+
+def _strip_tail_num(k):
+    return re.sub(r"[-—_·]*\d+$", "", k)
+
+
+def group_playlists_by_name(pls):
+    """按「同名」把歌单分组；结尾只差数字的（徐佳莹 / 徐佳莹1）也归一组。"""
+    strict = {}
+    for p in pls:
+        k = norm_name(p["name"])
+        if k:
+            strict[k] = strict.get(k, 0) + 1
+
+    def key_of(p):
+        n = norm_name(p["name"])
+        b = _strip_tail_num(n)
+        if b == n or not b:
+            return n
+        if b in strict:
+            return b
+        for k in strict:
+            if k != n and _strip_tail_num(k) == b:
+                return b
+        return n
+
+    out = {}
+    for p in pls:
+        k = key_of(p)
+        if not k:
+            continue
+        out.setdefault(k, []).append(p)
+    return out
+
+
+def merge_plan_path():
+    return os.path.join(dev_dir(), "merge-plan.json")
+
+
+def load_merge_plan():
+    try:
+        with open(merge_plan_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def save_merge_plan(plan):
+    p = merge_plan_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(plan, f, ensure_ascii=False)
+    try:
+        os.chmod(p, 0o600)
+    except Exception:
+        pass
+
 def group_key(song_name):
     k = normalize(strip_paren(song_name))
     if not k:
@@ -1011,6 +1096,171 @@ async def do_import(j, body):
     return {"added": added, "skipped": skipped, "failedSongs": failed, "reportPath": path}
 
 
+
+# ============================================================
+# 同名歌单合并：预览 / 执行
+# ============================================================
+async def build_merge_preview(j):
+    """只读：算出哪些歌单同名、能并进多少首、会删哪个。"""
+    pls = await api_list_playlists()
+    targets = [p for p in pls if p["type"] == 0 and not p["is_def"] and p["count"] > 0]
+    groups = group_playlists_by_name(targets)
+    dupes = [(k, v) for k, v in groups.items() if len(v) >= 2]
+    dupes.sort(key=lambda kv: -sum(int(p["count"] or 0) for p in kv[1]))
+    j["total"] = len(dupes)
+    if not dupes:
+        j["stage"] = "完成"
+        save_merge_plan({"ts": int(time.time()), "totalAdd": 0, "totalDelete": 0, "groups": []})
+        return {"groups": 0, "totalAdd": 0, "totalDelete": 0}
+
+    out = []
+    total_add = total_del = 0
+    for key, arr in dupes:
+        await checkpoint(j)
+        j["stage"] = "挑保留哪个"
+        arr = sorted(arr, key=lambda p: (
+            0 if norm_name(p["name"]) == key else 1,
+            1 if name_has_generic_tail(p["name"]) else 0,
+            1 if re.search(r"\d$", re.sub(r"\s+", "", str(p["name"] or ""))) else 0,
+            -int(p["count"] or 0),
+            int(p["dirid"] or 0),
+        ))
+        keeper = arr[0]
+        j["current"] = keeper["name"]
+        j["stage"] = "读「%s」的歌" % keeper["name"]
+        try:
+            ktracks = await api_list_tracks(keeper["listid"], keeper["dirid"])
+        except Exception as e:
+            j["fail"] += 1
+            j["done"] += 1
+            jlog(j, "跳过「%s」：%s" % (keeper["name"], e))
+            continue
+        seen = {t["hash"] for t in ktracks if t.get("hash")}
+
+        others = []
+        for o in arr[1:]:
+            j["stage"] = "算「%s」能并进多少" % o["name"]
+            try:
+                ot = await api_list_tracks(o["listid"], o["dirid"])
+            except Exception as e:
+                others.append({"dirid": o["dirid"], "listid": o["listid"], "name": o["name"],
+                               "count": o["count"], "addCount": 0, "error": str(e)})
+                continue
+            add = 0
+            for t in ot:
+                h = t.get("hash")
+                if not h or h in seen:
+                    continue
+                seen.add(h)
+                add += 1
+            others.append({"dirid": o["dirid"], "listid": o["listid"], "name": o["name"],
+                           "count": o["count"], "addCount": add})
+
+        add_sum = sum(int(x["addCount"] or 0) for x in others)
+        total_add += add_sum
+        total_del += len(others)
+        out.append({
+            "key": key,
+            "name": keeper["name"],
+            "keeper": {"dirid": keeper["dirid"], "listid": keeper["listid"],
+                       "name": keeper["name"], "count": keeper["count"]},
+            "others": others,
+            "addCount": add_sum,
+            "deleteCount": len(others),
+            "finalCount": int(keeper["count"] or 0) + add_sum,
+        })
+        jlog(j, "%s：保留「%s」(%d 首)，并入 %d 首，删 %d 个歌单"
+             % (key, keeper["name"], int(keeper["count"] or 0), add_sum, len(others)))
+        j["done"] += 1
+
+    save_merge_plan({"ts": int(time.time()), "totalAdd": total_add,
+                     "totalDelete": total_del, "groups": out})
+    j["stage"] = "完成"
+    return {"groups": len(out), "totalAdd": total_add, "totalDelete": total_del}
+
+
+async def do_merge(j, keys):
+    """执行：把同名歌单的歌全并进保留者，然后删掉多余的歌单。"""
+    cred = need_login()
+    c = await get_client()
+    plan = load_merge_plan()
+    if not plan:
+        raise ApiError("没有预览结果，请先查一次同名歌单")
+    groups = [g for g in (plan.get("groups") or []) if (not keys or g["key"] in keys)]
+    j["total"] = len(groups)
+    if not groups:
+        j["stage"] = "没有要合并的组"
+        return {"groups": 0, "added": 0, "deleted": 0, "failed": 0}
+
+    added = deleted = failed = 0
+    lines = ["同名歌单合并 %s" % time.strftime("%Y-%m-%d %H:%M:%S"), "计划 %d 组" % len(groups), ""]
+    bad = []
+
+    for g in groups:
+        await checkpoint(j)
+        keeper = g["keeper"]
+        j["current"] = keeper["name"]
+        try:
+            ktracks = await api_list_tracks(keeper["listid"], keeper["dirid"])
+            seen = {t["hash"] for t in ktracks if t.get("hash")}
+            add_infos = []
+            doomed = []
+            for o in g["others"]:
+                j["stage"] = "从「%s」挑歌" % o["name"]
+                ot = await api_list_tracks(o["listid"], o["dirid"])
+                for t in ot:
+                    h = t.get("hash")
+                    if not h or h in seen:
+                        continue
+                    seen.add(h)
+                    add_infos.append((int(t["songid"]), int(t.get("songtype") or 1)))
+                doomed.append(o)
+
+            want_key = (int(keeper["dirid"]), int(keeper["listid"]))
+            added_here = 0
+            for i in range(0, len(add_infos), 20):
+                await checkpoint(j)
+                batch = add_infos[i:i + 20]
+                await asyncio.sleep(GAP)
+                ok = await c.songlist.add_songs(want_key[0], batch, tid=0, credential=cred)
+                if not ok:
+                    raise ApiError("加歌被拒绝")
+                added_here += len(batch)
+            added += added_here
+
+            for o in doomed:
+                await asyncio.sleep(GAP)
+                j["stage"] = "删歌单「%s」" % o["name"]
+                await c.songlist.delete(int(o["dirid"]), credential=cred)
+                deleted += 1
+
+            jlog(j, "%s：“%s”并入 %d 首，删掉 %d 个同名歌单"
+                 % (g["key"], keeper["name"], added_here, len(doomed)))
+            lines.append("OK   %s | 保留 %s(%d) | 并入 %d | 删 %d"
+                         % (g["key"], keeper["name"], int(keeper["count"] or 0), added_here, len(doomed)))
+            j["done"] += 1
+        except Exception as e:
+            failed += 1
+            j["fail"] += 1
+            j["done"] += 1
+            jlog(j, "失败：%s —— %s" % (g["key"], e))
+            lines.append("失败 %s | %s" % (g["key"], e))
+            bad.append("%s：%s" % (g["key"], e))
+
+    lines.append("")
+    lines.append("合计：并入 %d 首，删掉 %d 个歌单，失败 %d 组" % (added, deleted, failed))
+    if bad:
+        lines.append("")
+        lines.append("需要手工处理：")
+        lines.extend("- " + x for x in bad)
+    path = os.path.join(dev_dir(), time.strftime("同名合并-%Y%m%d-%H%M%S.txt"))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    j["stage"] = "完成"
+    return {"groups": len(groups), "added": added, "deleted": deleted, "failed": failed,
+            "reportPath": path}
+
+
 # ============================================================
 # HTTP
 # ============================================================
@@ -1177,7 +1427,7 @@ class Handler(BaseHTTPRequestHandler):
         # ---------- 任务 ----------
         if route.startswith("job/"):
             parts = route.split("/")
-            if len(parts) == 2 and parts[1] in ("sort-one", "sort-all", "scan", "exchange", "import"):
+            if len(parts) == 2 and parts[1] in ("sort-one", "sort-all", "scan", "exchange", "import", "merge-preview", "merge-all"):
                 kind = parts[1]
                 busy = running_job()
                 if busy:
@@ -1259,6 +1509,19 @@ class Handler(BaseHTTPRequestHandler):
                     run_job(j, lambda jj: do_import(jj, body))
                     return self._send(200, {"jobId": j["id"]})
 
+                if kind == "merge-preview":
+                    j = create_job("merge-preview", "查找同名歌单")
+                    run_job(j, build_merge_preview)
+                    return self._send(200, {"jobId": j["id"]})
+
+                if kind == "merge-all":
+                    keys = [str(k) for k in (body.get("keys") or []) if str(k).strip()]
+                    if not keys:
+                        raise ApiError("没选要合并的组")
+                    j = create_job("merge-all", "合并同名歌单 %d 组" % len(keys))
+                    run_job(j, lambda jj: do_merge(jj, keys))
+                    return self._send(200, {"jobId": j["id"]})
+
             if len(parts) >= 2:
                 j = JOBS.get(parts[1])
                 # 任务只对本设备可见：别的设备的任务一律当不存在
@@ -1294,6 +1557,12 @@ class Handler(BaseHTTPRequestHandler):
                 "delCount": sum(len(p["del"]) for p in plans),
                 "groups": len(body.get("selections") or {}),
             })
+
+        if route == "merge/plan":
+            plan = load_merge_plan()
+            if not plan:
+                return self._send(200, {"empty": True})
+            return self._send(200, dict(plan, empty=False))
 
         if route == "jobs":
             lst = sorted([x for x in JOBS.values() if x.get("dev") == dev_id()], key=lambda j: -j["startedAt"])[:10]

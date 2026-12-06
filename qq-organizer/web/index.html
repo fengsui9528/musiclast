@@ -140,6 +140,16 @@ input,select{font-family:inherit;font-size:13px;outline:none}
 .warnbar .ico{flex:none;font-size:14px;line-height:1.5}
 .warnbar b{color:#ffb4b4;font-weight:700}
 .warnbar .hl{background:rgba(248,113,113,.22);border-radius:4px;padding:0 4px;color:#ffdada}
+/* 同名合并 */
+.mg-card{padding:13px 15px;margin-bottom:10px}
+.mg-card.on{border-color:rgba(91,140,255,.55);background:rgba(91,140,255,.07)}
+.mg-h{display:flex;align-items:center;gap:9px;font-size:13.5px;color:var(--text);cursor:pointer}
+.mg-h b{font-weight:650}
+.mg-k{margin:7px 0 0 25px;font-size:12.5px;color:var(--text2);line-height:1.8}
+.mg-k b{color:var(--text)}
+.mg-o{margin:2px 0 0 25px;font-size:12.5px;color:var(--text3);line-height:1.8}
+.mg-o b{color:#ffb4b4}
+
 /* ===== 移动端适配（QNI 追加） ===== */
 @media (max-width: 900px){
   html,body{height:auto}
@@ -209,6 +219,7 @@ input,select{font-family:inherit;font-size:13px;outline:none}
     <nav class="nav">
       <button data-v="playlists" class="on"><i class="dot"></i>我的歌单</button>
       <button data-v="dupes"><i class="dot"></i>版本统一</button>
+      <button data-v="merge"><i class="dot"></i>同名合并</button>
       <button data-v="import"><i class="dot"></i>搬歌</button>
       <button data-v="settings"><i class="dot"></i>设置</button>
     </nav>
@@ -307,6 +318,46 @@ input,select{font-family:inherit;font-size:13px;outline:none}
         <div style="display:flex;gap:9px">
           <button class="btn ghost" id="btnDpCancel">取消选择</button>
           <button class="btn primary" id="btnExchange">执行替换</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="view hide" id="v-merge">
+      <div class="h1">同名歌单合并</div>
+      <div class="sub" id="mgSub">名字一样的歌单合成一个：把歌都并进保留的那个（同一首只留一份），其余同名歌单整个删掉，最后按规则排好序。</div>
+      <div class="warnbar">
+        <span class="ico">⚠️</span>
+        <div><b>注意！！</b>合并会<b>删掉多余的同名歌单</b>，那些歌单的<span class="hl">备注（简介）</span>会一起消失，找不回来。有重要的备注先复制到别处。</div>
+      </div>
+
+      <div id="mgEmpty">
+        <div class="card" style="max-width:660px">
+          <div style="color:var(--text);font-weight:600;margin-bottom:8px">还没查过同名歌单</div>
+          <div style="line-height:1.9;color:var(--text2);font-size:12.5px">
+            怎么算同名：去掉空格、去掉结尾的 (2)（3）[2]、「- 副本」，以及结尾多出来的「歌单 / 的歌单 / 歌单集 / 歌单2」这类泛称，剩下的字一样就算同名。<br>
+            例：「毛不易」和「毛不易歌单」算一组；「毛不易」和「毛不易 的歌单」也算一组；「周杰伦」和「周杰伦 Live」不算。<br>
+            保留哪个：名字干净的优先（留「毛不易」，删「毛不易歌单」），其次留歌多的。<br>
+            只处理你自己建的空歌单之外的自建歌单，「我喜欢」这类系统歌单不参与。
+          </div>
+          <div style="margin-top:14px"><button class="btn primary" id="btnMergeScan">查找同名歌单</button></div>
+        </div>
+      </div>
+
+      <div id="mgResult" class="hide">
+        <div class="sum" id="mgSum"></div>
+        <div class="bar">
+          <button class="btn ghost" id="btnMergeRescan">重新查找</button>
+          <button class="btn ghost" id="btnMergeAllPick">全部勾上</button>
+          <button class="btn ghost" id="btnMergeClearPick">全部清空</button>
+        </div>
+        <div id="mgList"></div>
+      </div>
+
+      <div class="footbar hide" id="mgFoot">
+        <div id="mgFootInfo" style="font-size:12.5px;color:var(--text2)"></div>
+        <div style="display:flex;gap:9px">
+          <button class="btn ghost" id="btnMergeCancel">取消选择</button>
+          <button class="btn primary" id="btnMergeGo">执行合并</button>
         </div>
       </div>
     </section>
@@ -517,11 +568,13 @@ $('#btnLogout').onclick = async () => {
 function go(v) {
   S.view = v;
   document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  ['playlists', 'detail', 'dupes', 'import', 'settings'].forEach((x) => {
+  ['playlists', 'detail', 'dupes', 'merge', 'import', 'settings'].forEach((x) => {
     $('#v-' + x).classList.toggle('hide', x !== v);
   });
   $('#dpFoot').classList.toggle('hide', v !== 'dupes' || !S.scan || !Object.keys(S.sel).length);
+  updateMergeFoot();
   if (v === 'dupes') renderDupes();
+  if (v === 'merge') loadMergePlan();
   if (v === 'import') renderImport();
   if (v === 'settings') loadSettings();
 }
@@ -986,6 +1039,124 @@ async function watchJob(id, onDone) {
   tick();
   S.poll = setInterval(tick, 900);
 }
+
+/* ===== 同名合并 ===== */
+S.mergePlan = null;
+S.mergeSel = new Set();
+
+async function loadMergePlan() {
+  try {
+    const d = await api('/merge/plan');
+    S.mergePlan = d && !d.empty ? d : null;
+  } catch (e) {
+    S.mergePlan = null;
+  }
+  if (S.mergePlan) {
+    const live = new Set(S.mergePlan.groups.map((g) => g.key));
+    [...S.mergeSel].forEach((k) => { if (!live.has(k)) S.mergeSel.delete(k); });
+  }
+  renderMerge();
+}
+
+function renderMerge() {
+  const p = S.mergePlan;
+  const empty = !p || !p.groups || !p.groups.length;
+  $('#mgEmpty').classList.toggle('hide', !empty);
+  $('#mgResult').classList.toggle('hide', empty);
+  if (empty) {
+    $('#mgFoot').classList.add('hide');
+    if (p) $('#mgSub').textContent = '没有发现同名歌单。';
+    return;
+  }
+  $('#mgSub').textContent = `共 ${p.groups.length} 组同名 · 可并入 ${p.totalAdd} 首 · 会删 ${p.totalDelete} 个歌单`;
+  $('#mgSum').innerHTML = `
+    <div class="item"><b>${p.groups.length}</b><span>组同名</span></div>
+    <div class="item"><b>${p.totalAdd}</b><span>可并进的歌</span></div>
+    <div class="item"><b>${p.totalDelete}</b><span>会删掉的歌单</span></div>`;
+
+  $('#mgList').innerHTML = p.groups.map((g, i) => {
+    const on = S.mergeSel.has(g.key);
+    const others = (g.others || []).map((o) => {
+      const tail = o.error ? ` · 读不到：${esc(o.error)}` : (o.addCount ? ` · 可并入 ${o.addCount} 首` : ' · 已经都有');
+      return `<div class="mg-o">删掉：<b>${esc(o.name)}</b>（${o.count} 首${tail}）</div>`;
+    }).join('');
+    return `<div class="card mg-card${on ? ' on' : ''}" data-i="${i}">
+      <label class="mg-h"><input type="checkbox" class="mg-ck" ${on ? 'checked' : ''}> <b>${esc(g.name)}</b>
+        <span class="muted">合并后约 ${g.finalCount} 首</span></label>
+      <div class="mg-k">保留：<b>${esc(g.keeper.name)}</b>（${g.keeper.count} 首）· 并入 ${g.addCount} 首 · 删 ${g.deleteCount} 个歌单</div>
+      ${others}
+    </div>`;
+  }).join('');
+
+  $('#mgList').querySelectorAll('.mg-card').forEach((el) => {
+    const g = p.groups[Number(el.dataset.i)];
+    el.querySelector('.mg-ck').onchange = (ev) => {
+      if (ev.target.checked) S.mergeSel.add(g.key); else S.mergeSel.delete(g.key);
+      el.classList.toggle('on', ev.target.checked);
+      updateMergeFoot();
+    };
+  });
+  updateMergeFoot();
+}
+
+function updateMergeFoot() {
+  const p = S.mergePlan;
+  const n = S.mergeSel.size;
+  const foot = $('#mgFoot');
+  if (!p || !p.groups || !p.groups.length || !n) { foot.classList.add('hide'); return; }
+  let add = 0, del = 0;
+  p.groups.forEach((g) => {
+    if (S.mergeSel.has(g.key)) { add += Number(g.addCount) || 0; del += Number(g.deleteCount) || 0; }
+  });
+  $('#mgFootInfo').textContent = `已选 ${n} 组 · 并入 ${add} 首 · 删 ${del} 个歌单`;
+  $('#btnMergeGo').textContent = `执行合并（${n} 组）`;
+  foot.classList.toggle('hide', S.view !== 'merge');
+}
+
+async function startMergeScan() {
+  try {
+    const d = await api('/job/merge-preview', { method: 'POST', body: '{}' });
+    watchJob(d.jobId, async (j) => {
+      if (j.error) { toast(j.error, true); return; }
+      await loadMergePlan();
+      const r = j.result || {};
+      toast(r.groups ? `发现 ${r.groups} 组同名` : '没有发现同名歌单');
+    });
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+$('#btnMergeScan').onclick = startMergeScan;
+$('#btnMergeRescan').onclick = startMergeScan;
+$('#btnMergeAllPick').onclick = () => {
+  if (!S.mergePlan) return;
+  S.mergePlan.groups.forEach((g) => S.mergeSel.add(g.key));
+  renderMerge();
+};
+$('#btnMergeClearPick').onclick = () => { S.mergeSel.clear(); renderMerge(); };
+$('#btnMergeCancel').onclick = () => { S.mergeSel.clear(); renderMerge(); };
+
+$('#btnMergeGo').onclick = async () => {
+  const n = S.mergeSel.size;
+  if (!n) return;
+  if (!confirm(`把选中的 ${n} 组同名歌单合并？\n\n同一首歌在保留的歌单里只留一份，其余同名歌单会整个删掉——\n那些歌单里的备注（简介）会一起消失，找不回来。\n\n确定开始？`)) return;
+  try {
+    const d = await api('/job/merge-all', {
+      method: 'POST',
+      body: JSON.stringify({ keys: [...S.mergeSel] }),
+    });
+    watchJob(d.jobId, async (j) => {
+      await loadPlaylists();
+      await loadMergePlan();
+      if (j.error) { toast(j.error, true); return; }
+      const r = j.result || {};
+      toast(`完成：并入 ${r.added || 0} 首，删掉 ${r.deleted || 0} 个歌单` + (r.failed ? `，失败 ${r.failed} 组` : ''));
+    });
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
 
 /* ===== 启动 ===== */
 (async function boot() {
