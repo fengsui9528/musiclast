@@ -12,8 +12,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PLAN_PATH = () => path.join(store.DATA_DIR, 'merge-plan.json');
 const BATCH = 100;
 
-// 「同名」怎么算：去掉所有空白 + 去掉结尾的 (2)（3）[2] + 去掉结尾的「- 副本」「副本2」
-// 只削结尾的纯数字括号，像「王菲 (精选)」这种不会被削
+// 「同名」怎么算：
+//  1) 去掉所有空白
+//  2) 去掉结尾的 (2)（3）[2] —— 只削纯数字括号，「王菲 (精选)」不动
+//  3) 去掉结尾的「- 副本」「副本2」
+//  4) 去掉结尾的泛称「歌单 / 的歌单 / 歌单集 / 歌单列表 / 歌单2」——「毛不易歌单」与「毛不易」算同名
+// 第 4 步兜底：削完为空、或削成「我的」「新建」这类无意义词时，保留原名
+const GENERIC_TAIL = /(?:的)?歌单(?:集|列表)?\d*$/i;
+const BARE_BLACKLIST = new Set(['我', '我的', '新建', '默认', '收藏', '喜欢', '新', '全部', '所有']);
 function normName(raw) {
   let n = String(raw || '').replace(/\s+/g, '');
   for (let i = 0; i < 5; i++) {
@@ -22,7 +28,15 @@ function normName(raw) {
     n = n.replace(/[-—_·]*(副本|拷贝|copy)\d*$/i, '');
     if (n === before) break;
   }
+  const bare = n.replace(GENERIC_TAIL, '');
+  if (bare && bare !== n && bare.length >= 2 && !BARE_BLACKLIST.has(bare)) n = bare;
   return n.toLowerCase();
+}
+
+// 名字里有没有「歌单」这类泛称尾巴（选保留者时优先保留干净的那个）
+function hasGenericTail(raw) {
+  const n = String(raw || '').replace(/\s+/g, '');
+  return GENERIC_TAIL.test(n) && !!n.replace(GENERIC_TAIL, '');
 }
 
 function hashSet(tracks) {
@@ -77,8 +91,9 @@ async function buildPreview(j, cookie) {
     // 保留者怎么选：名字最"干净"的优先（「徐佳莹」胜过「徐佳莹1」），
     // 其次歌多的，最后 listid 小的（通常是最早建的）
     const clean = (pl) => (normName(pl.name) === key ? 0 : 1);
+    const tail = (pl) => (hasGenericTail(pl.name) ? 1 : 0);
     const members = arr.slice().sort(
-      (a, b) => (clean(a) - clean(b)) || (b.count - a.count) || (a.listid - b.listid)
+      (a, b) => (clean(a) - clean(b)) || (tail(a) - tail(b)) || (b.count - a.count) || (a.listid - b.listid)
     );
     const keeper = members[0];
     const others = members.slice(1);
@@ -300,4 +315,4 @@ async function execute(j, cookie, onlyKeys) {
   return { addedSongs, deletedLists, sorted, failed, reportPath: file };
 }
 
-module.exports = { normName, buildPreview, execute, loadPlan };
+module.exports = { normName, hasGenericTail, buildPreview, execute, loadPlan };
